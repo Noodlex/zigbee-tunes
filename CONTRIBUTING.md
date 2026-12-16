@@ -142,7 +142,7 @@ maintainers saying the work is not done. `vue-tsc` carries a branch for a
 `@typescript/typescript6` alias package, so the seam exists; there is simply
 nothing equivalent for 7 yet.
 
-Last checked: 2026-11-08, `vue-tsc` 3.3.14, still blocked.
+Last checked: 2026-12-16, `vue-tsc` 3.4.2 (`@volar/typescript` 2.4.33, `typescript: <7`), still blocked.
 
 ## Before opening a pull request
 

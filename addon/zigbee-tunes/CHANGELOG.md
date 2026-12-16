@@ -4,6 +4,31 @@ All notable changes to Zigbee Tunes are documented here. The format is
 based on [Keep a Changelog](https://keepachangelog.com/), and the project
 follows [Semantic Versioning](https://semver.org/).
 
+## 1.4.5 — Dependency refresh
+
+### Changed
+- **Direct dependencies moved to their latest minor and patch releases**,
+  within the majors already declared. Part of it came through the monthly
+  Dependabot groups (#39, #40); the rest was taken by hand up to the newest
+  releases.
+
+  Shipped in the image: `fastify` 5.12.8 → 5.12.9, `@fastify/cors`
+  11.4.1 → 11.4.3, `@fastify/static` 10.1.10 → 10.1.12, `mqtt`
+  5.16.1 → 5.18.0, and in the bundled UI `vue`
+  3.5.45 → 3.5.47, `vue-i18n` 11.4.18 → 11.5.1, `vue-router` 5.4.0 → 5.7.1.
+
+  Build and test tooling only: `vite` 8.4.3, `vitest` 5.1.2, `tsx` 4.23.16,
+  `vue-tsc` 3.4.1, `@vitejs/plugin-vue` 6.1.1, `@types/node` 24.19.5.
+
+  Releases younger than 24 hours were skipped in favour of the previous one,
+  per Yarn's default age gate. Three majors are deliberately not taken:
+  `@fastify/static` 11, `@types/node` 26 (the images run Node 24) and
+  TypeScript 7 in the UI, which `@volar/typescript` still caps below 7.
+
+  Nothing about how the add-on behaves is meant to change. The version is
+  bumped because the Supervisor only offers an update when `config.yaml` says
+  so, and the runtime packages above do ship in the image.
+
 ## 1.4.4 — Patched versions for 44 advisories
 
 ### Changed
