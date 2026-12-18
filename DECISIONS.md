@@ -200,9 +200,10 @@ machine.
   it inspects `<image>:<version>` anonymously, as the Supervisor would, and
   fails on a PR until the tag has been published. Procedure in
   `CONTRIBUTING.md` → "Releasing".
-- **The ghcr.io package must be public.** ghcr creates packages private, and
-  only the package settings page can change that. The same check fails if it
-  is left private.
+- **The ghcr.io package must be public.** Pushed from this public repository,
+  the packages came up public on the first release (1.4.6) with no manual
+  step. Visibility can still be changed by hand in the package settings, and
+  the same check fails if one is ever made private.
 - **`/data` survives the switch.** The Supervisor keys an app's data folder on
   its slug (`path_apps_data/<slug>`), not on its image; an update swaps the
   image and leaves the folder alone, which is only removed on uninstall.

@@ -200,9 +200,10 @@ rien sur la machine de l'utilisateur.
   is pullable` l'impose — il inspecte `<image>:<version>` anonymement, comme le
   Supervisor, et échoue sur une PR tant que le tag n'a pas été publié.
   Procédure dans `CONTRIBUTING.md` → « Releasing ».
-- **Le package ghcr.io doit être public.** ghcr crée les packages en privé, et
-  seule la page de réglages du package peut changer cela. Le même check échoue
-  s'il est resté privé.
+- **Le package ghcr.io doit être public.** Poussés depuis ce dépôt public, les
+  packages sont apparus publics dès la première release (1.4.6), sans étape
+  manuelle. La visibilité reste modifiable à la main dans les réglages du
+  package, et le même check échoue si l'un d'eux devient privé.
 - **`/data` survit au changement.** Le Supervisor indexe le dossier de données
   d'une app sur son slug (`path_apps_data/<slug>`), pas sur son image ; une
   mise à jour remplace l'image et laisse le dossier tel quel, qui n'est
