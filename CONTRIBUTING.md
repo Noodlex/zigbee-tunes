@@ -189,11 +189,13 @@ it publish, *then* merge.
    `config.yaml`, builds amd64 and aarch64 from that tag, pushes and signs
    them, assembles the multi-arch manifest (`X.Y.Z` and `latest`), and checks
    an anonymous client can pull it.
-4. **First release only:** ghcr.io creates the packages private. Open
-   *github.com/Noodlex → Packages → zigbee-tunes → Package settings → Change
-   visibility → Public* (same for `amd64-zigbee-tunes` and
-   `aarch64-zigbee-tunes`), then re-run the failed check on the tag. Later
-   releases inherit the visibility.
+4. **Nothing to do about visibility.** The packages (`zigbee-tunes`,
+   `amd64-zigbee-tunes`, `aarch64-zigbee-tunes`) are pushed from this public
+   repository and came up public on the first release, 1.4.6, without anyone
+   touching their settings. If "Published image is pullable" ever fails on the
+   tag with the image present, a package has been made private: set it back
+   under *github.com/Noodlex → Packages → <package> → Package settings →
+   Change visibility → Public*, then re-run the check.
 5. **Re-run "Published image is pullable" on the PR.** Once green, merge it
    with a **merge commit** (not squash or rebase), so the tagged commit is the
    one on `main`.

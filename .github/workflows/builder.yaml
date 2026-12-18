@@ -162,9 +162,9 @@ jobs:
   # must be pullable, anonymously, for every architecture it lists — because
   # the moment that config.yaml is on main, the Supervisor will try.
   #
-  # On a tag it confirms the publish (and catches a package left private: ghcr
-  # creates new packages private, and only the package settings page can
-  # change that). On a pull request that bumps the version it fails until the
+  # On a tag it confirms the publish, and catches a package made private by
+  # hand in its settings (they come up public, pushed from this public
+  # repository). On a pull request that bumps the version it fails until the
   # tag has been pushed, which is the point: it is the merge gate.
   published:
     name: Published image is pullable
