@@ -1,0 +1,199 @@
+name: Builder
+
+# Builds the Home Assistant app image for every architecture it declares, and
+# publishes it to ghcr.io when a version tag is pushed. See DECISIONS.md D-007
+# for why the image is no longer built on users' machines, and CONTRIBUTING.md
+# ("Releasing") for the order a release has to follow.
+#
+# - pull_request, push to main: build both architectures, push nothing.
+# - push of a tag vX.Y.Z: build, push, sign, assemble the multi-arch manifest,
+#   then check that an anonymous client can pull it — which is what the
+#   Supervisor is.
+#
+# Image name, version and architectures are read from config.yaml, so the
+# workflow cannot drift from what the Supervisor will ask for.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+env:
+  APP_DIR: addon/zigbee-tunes
+
+jobs:
+  prepare:
+    name: Read app metadata
+    runs-on: ubuntu-latest
+    outputs:
+      architectures: ${{ steps.info.outputs.architectures }}
+      image: ${{ steps.info.outputs.image }}
+      image_name: ${{ steps.info.outputs.image_name }}
+      registry_prefix: ${{ steps.info.outputs.registry_prefix }}
+      version: ${{ steps.info.outputs.version }}
+      source_ref: ${{ steps.info.outputs.source_ref }}
+      publish: ${{ steps.info.outputs.publish }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Read config.yaml
+        id: info
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          # The add-on Dockerfile clones its sources (its context is the app
+          # folder, which cannot reach src/ or ui/). Build what is under test:
+          # the PR branch, or main. A fork's branch does not exist here, so a
+          # fork PR falls back to main: its Dockerfile is exercised, its
+          # sources are not.
+          PR_REF: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || 'main' }}
+        run: |
+          config="${APP_DIR}/config.yaml"
+          image=$(yq -r '.image // ""' "$config")
+          version=$(yq -r '.version' "$config")
+          architectures=$(yq -o=json -I=0 '.arch' "$config")
+
+          # The Supervisor pulls `<image>:<version>` and resolves the platform
+          # from the manifest list, so the name must be one lowercase
+          # reference with no {arch} placeholder.
+          if [[ ! "$image" =~ ^[a-z0-9./_-]+$ ]]; then
+            echo "::error file=${config}::image must be a lowercase multi-arch reference without {arch}, got '${image}'"
+            exit 1
+          fi
+
+          publish=false
+          source_ref="$PR_REF"
+          if [[ "$EVENT" == push && "$REF_TYPE" == tag ]]; then
+            if [[ "$REF_NAME" != "v${version}" ]]; then
+              echo "::error file=${config}::Tag ${REF_NAME} does not match config.yaml version ${version}. The Supervisor pulls the version config.yaml declares; publishing it under another tag would leave that pull failing."
+              exit 1
+            fi
+            publish=true
+            source_ref="$REF_NAME"
+          elif [[ "$EVENT" == push ]]; then
+            source_ref=main
+          fi
+
+          {
+            echo "image=${image}"
+            echo "image_name=${image##*/}"
+            echo "registry_prefix=${image%/*}"
+            echo "version=${version}"
+            echo "architectures=${architectures}"
+            echo "source_ref=${source_ref}"
+            echo "publish=${publish}"
+          } >> "$GITHUB_OUTPUT"
+          echo "image=${image}:${version} arch=${architectures} source=${source_ref} publish=${publish}"
+
+      - name: Prepare build matrix
+        id: matrix
+        uses: home-assistant/builder/actions/prepare-multi-arch-matrix@2026.09.0
+        with:
+          architectures: ${{ steps.info.outputs.architectures }}
+          image-name: ${{ steps.info.outputs.image_name }}
+          # The default is ghcr.io/<owner>, and the owner is "Noodlex":
+          # image references must be lowercase.
+          registry-prefix: ${{ steps.info.outputs.registry_prefix }}
+
+  build:
+    name: Build ${{ matrix.arch }} image
+    needs: prepare
+    runs-on: ${{ matrix.os }} # native runner per arch, no QEMU
+    permissions:
+      contents: read
+      id-token: write # Cosign keyless signing
+      packages: write # push to ghcr.io
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        uses: home-assistant/builder/actions/build-image@2026.09.0
+        with:
+          arch: ${{ matrix.arch }}
+          context: ${{ env.APP_DIR }}
+          image: ${{ matrix.image }}
+          image-tags: |
+            ${{ needs.prepare.outputs.version }}
+            latest
+          build-args: |
+            ZIGBEE_TUNES_REF=${{ needs.prepare.outputs.source_ref }}
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}
+          push: ${{ needs.prepare.outputs.publish }}
+          # A version is published once. Re-pushing the tag rebuilds but
+          # does not overwrite what users may already have pulled.
+          skip-existing: ${{ needs.prepare.outputs.publish == 'true' && needs.prepare.outputs.version || '' }}
+          version: ${{ needs.prepare.outputs.version }}
+
+  manifest:
+    name: Publish multi-arch manifest
+    needs: [prepare, build]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      packages: write
+    steps:
+      - name: Publish multi-arch manifest
+        uses: home-assistant/builder/actions/publish-multi-arch-manifest@2026.09.0
+        with:
+          architectures: ${{ needs.prepare.outputs.architectures }}
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}
+          image-name: ${{ needs.prepare.outputs.image_name }}
+          registry-prefix: ${{ needs.prepare.outputs.registry_prefix }}
+          image-tags: |
+            ${{ needs.prepare.outputs.version }}
+            latest
+          skip-existing: ${{ needs.prepare.outputs.version }}
+
+  # The invariant behind the whole migration: the version config.yaml declares
+  # must be pullable, anonymously, for every architecture it lists — because
+  # the moment that config.yaml is on main, the Supervisor will try.
+  #
+  # On a tag it confirms the publish (and catches a package left private: ghcr
+  # creates new packages private, and only the package settings page can
+  # change that). On a pull request that bumps the version it fails until the
+  # tag has been pushed, which is the point: it is the merge gate.
+  published:
+    name: Published image is pullable
+    needs: [prepare, manifest]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.manifest.result != 'failure' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect anonymously
+        env:
+          REF: ${{ needs.prepare.outputs.image }}:${{ needs.prepare.outputs.version }}
+          ARCHITECTURES: ${{ needs.prepare.outputs.architectures }}
+        run: |
+          # No docker login on purpose: this is the Supervisor's point of view.
+          if ! index=$(docker buildx imagetools inspect --raw "$REF" 2>&1); then
+            printf '%s\n' "$index" >&2
+            echo "::error::${REF} cannot be pulled anonymously. Either it is not published yet (push the tag v${REF##*:} on this commit, see CONTRIBUTING.md \"Releasing\"), or the ghcr.io package is private (make it public in its package settings)."
+            exit 1
+          fi
+
+          platforms=$(jq -c '[.manifests[]?.platform | select(.) | "\(.os)/\(.architecture)"]' <<< "$index")
+          echo "Platforms in ${REF}: ${platforms}"
+          for arch in $(jq -r '.[]' <<< "$ARCHITECTURES"); do
+            case "$arch" in
+              amd64) platform=linux/amd64 ;;
+              aarch64) platform=linux/arm64 ;;
+              *) echo "::error::Unknown architecture ${arch}"; exit 1 ;;
+            esac
+            if ! jq -e --arg p "$platform" 'any(.[]; . == $p)' <<< "$platforms" > /dev/null; then
+              echo "::error::${REF} has no ${platform} image, but config.yaml declares ${arch}."
+              exit 1
+            fi
+          done

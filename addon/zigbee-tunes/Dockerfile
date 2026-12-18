@@ -2,13 +2,21 @@
 #
 # Home Assistant app build.
 #
+# Since 1.4.6 this is built by .github/workflows/builder.yaml, once per
+# architecture, and published to ghcr.io; config.yaml's `image:` makes the
+# Supervisor pull it rather than build it (DECISIONS.md D-007). The Supervisor
+# still builds it if `image:` is removed — that is how the devcontainer tests
+# an unpublished change — so the constraints below still hold.
+#
 # Two design notes that bit us in v0.1.0:
 #
 # 1) The HA Supervisor sets the Docker build context to THIS folder
 #    (addon/zigbee-tunes/), not the repo root. So we cannot `COPY` files
 #    from src/, ui/, package.json, etc. — those live one level up. We work
 #    around this by cloning the Zigbee Tunes source from GitHub inside the
-#    build, the same pattern Z2M's own app uses.
+#    build, the same pattern Z2M's own app uses. CI builds with the same
+#    context and passes ZIGBEE_TUNES_REF (the tag, for a release), so there
+#    is one way to build this image, not two.
 #
 # 2) We hard-code `FROM node:24-bookworm-slim` rather than take a base from
 #    the Supervisor. This began as a workaround — it ignored build.yaml's
@@ -103,6 +111,6 @@ LABEL \
   io.hass.name="Zigbee Tunes" \
   io.hass.description="Z2M Discovery Manager" \
   io.hass.type="app" \
-  io.hass.version="1.4.5" \
+  io.hass.version="1.4.6" \
   io.hass.arch="amd64|aarch64" \
   maintainer="Noodlex <14205390+Noodlex@users.noreply.github.com>"

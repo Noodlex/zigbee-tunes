@@ -33,7 +33,12 @@ COPY ui/package.json ui/yarn.lock* ui/.yarnrc.yml* ./
 RUN yarn install --immutable
 
 COPY ui/ ./
-RUN yarn build
+# `vite build` only, not the package's `yarn build` (`vue-tsc -b && vite
+# build`). The type check is CI's job, on the same commit, and it is the
+# heaviest step of the build: run here it held hundreds of MB more while the
+# backend stage, built in parallel by BuildKit, was installing and compiling
+# too — enough to push a 4 GB Raspberry Pi into swap (DECISIONS.md D-007).
+RUN yarn vite build
 
 # ---- Stage 3: runtime ----
 FROM node:24-bookworm-slim AS runtime
