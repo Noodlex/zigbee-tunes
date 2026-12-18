@@ -155,3 +155,74 @@ identique au dernier publié, on ne republie pas.
 
 **Limite :** mémoire perdue au redémarrage. C'est volontaire : au démarrage
 le proxy republie de toute façon tous les retained, c'est cohérent.
+
+---
+
+## D-007 — L'image de l'app est construite en CI et publiée sur ghcr.io
+
+**Date :** 2026-12-18
+**Statut :** Acté (depuis 1.4.6)
+**Décision :** `config.yaml` déclare `image: "ghcr.io/noodlex/zigbee-tunes"`,
+un manifeste multi-arch (amd64 + aarch64). `.github/workflows/builder.yaml`
+la construit avec les actions officielles `home-assistant/builder` — un
+runner natif par architecture, signature Cosign — et la publie au push d'un
+tag `vX.Y.Z`. Les pull requests et `main` construisent les deux architectures
+sans rien pousser. Le Supervisor télécharge l'image ; il ne construit plus
+rien sur la machine de l'utilisateur.
+
+**Pourquoi :**
+- Jusqu'à 1.4.5 l'app n'avait pas de clé `image:` : chaque installation et
+  chaque mise à jour exécutait tout le Dockerfile chez l'utilisateur — deux
+  `yarn install` complets, `tsc`, `vue-tsc -b && vite build`, les deux premiers
+  étages en parallèle via BuildKit. Le 2026-12-18, la mise à jour 1.4.4 → 1.4.5
+  sur un Raspberry Pi de ~3,8 Go de RAM a fait monter `dockerd` à 1,46 Go, le
+  swap à 100 %, figé Home Assistant ~15 minutes et fini par une coupure de
+  courant. Une mise à jour qui peut faire tomber l'hôte n'est pas acceptable,
+  quoi qu'elle apporte.
+- La documentation développeur de Home Assistant
+  (developers.home-assistant.io/docs/apps/publishing) recommande les images
+  pré-construites et réserve le build local aux essais.
+- La forme manifeste multi-arch (pas de `{arch}` dans le nom) est celle de
+  `home-assistant/apps-example` : un seul package à rendre public, un seul nom
+  dans `config.yaml`.
+- Le build local n'était reproductible qu'autant que le réseau de
+  l'utilisateur : il clonait `main` depuis GitHub à l'installation. L'image
+  publiée est construite une fois depuis le tag, et tout le monde exécute les
+  mêmes octets.
+
+**Conséquences :**
+- **L'ordre devient une règle de release.** Le Supervisor lit `config.yaml`
+  sur `main` ; s'il annonce une version dont l'image n'existe pas encore, la
+  mise à jour échoue (l'app en cours n'est pas touchée, mais l'utilisateur
+  voit une erreur). L'image d'une version doit donc être publique **avant** que
+  `config.yaml` à cette version n'arrive sur `main` : tagger la tête de la PR
+  de release, attendre la publication, puis merger. Le check `Published image
+  is pullable` l'impose — il inspecte `<image>:<version>` anonymement, comme le
+  Supervisor, et échoue sur une PR tant que le tag n'a pas été publié.
+  Procédure dans `CONTRIBUTING.md` → « Releasing ».
+- **Le package ghcr.io doit être public.** ghcr crée les packages en privé, et
+  seule la page de réglages du package peut changer cela. Le même check échoue
+  s'il est resté privé.
+- **`/data` survit au changement.** Le Supervisor indexe le dossier de données
+  d'une app sur son slug (`path_apps_data/<slug>`), pas sur son image ; une
+  mise à jour remplace l'image et laisse le dossier tel quel, qui n'est
+  supprimé qu'à la désinstallation. Passer d'un build local à une image
+  téléchargée est une mise à jour ordinaire : les règles SQLite sont
+  conservées, et l'ancienne image locale et son cache de build sont nettoyés.
+- **Le devcontainer télécharge aussi.** Pour tester un changement non publié
+  dans un vrai Supervisor, retirer `image:` localement pour qu'il reconstruise
+  le Dockerfile (voir `CONTRIBUTING.md`).
+- Le Dockerfile de l'app continue de cloner ses sources à `ZIGBEE_TUNES_REF`
+  plutôt que de passer à un contexte racine, pour que le Supervisor puisse
+  encore le construire lors de ce test local. Le CI passe le tag.
+- Le `Dockerfile` standalone (docker compose) reste construit par qui le lance.
+  Il n'exécute plus `vue-tsc` — le CI vérifie les types sur le même commit — ce
+  qui retire l'étape la plus lourde de son pic.
+
+**Alternatives écartées :**
+- Publier à chaque push sur `main` quand la version change : laisse une
+  fenêtre où `config.yaml` est en ligne et l'image ne l'est pas.
+- L'ancienne action tout-en-un `home-assistant/builder` : dépréciée depuis
+  2026.02 et vouée à disparaître.
+- Des noms par arch (`{arch}-zigbee-tunes`) dans `config.yaml` : fonctionne,
+  mais deux packages publics à garder synchrones au lieu d'un manifeste.

@@ -4,6 +4,29 @@ All notable changes to Zigbee Tunes are documented here. The format is
 based on [Keep a Changelog](https://keepachangelog.com/), and the project
 follows [Semantic Versioning](https://semver.org/).
 
+## 1.4.6 — Pre-built image: updates no longer build on your machine
+
+### Changed
+- **Home Assistant now downloads a ready-made image instead of building one.**
+  Until now every install and every update compiled the whole add-on on your
+  machine: two complete dependency installs, the TypeScript build and the UI
+  build, partly in parallel. On a Raspberry Pi with 4 GB of RAM, the 1.4.5
+  update took Docker to 1.5 GB, filled the swap and froze Home Assistant for
+  about fifteen minutes. The image is now built by GitHub Actions for amd64
+  and aarch64 and published at `ghcr.io/noodlex/zigbee-tunes`; an update is a
+  download.
+
+  **Your rules are kept.** The data folder, with the SQLite database, belongs
+  to the add-on, not to its image: this update swaps the image and leaves it
+  untouched. The old locally built image and its build cache are cleaned up
+  by the Supervisor, which also gives that disk space back.
+
+- The standalone Docker image (`docker compose`) no longer type-checks the UI
+  while building it — CI already does, on the same commit — which takes the
+  heaviest step out of its memory peak.
+
+Nothing about how the add-on behaves changes.
+
 ## 1.4.5 — Dependency refresh
 
 ### Changed

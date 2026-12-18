@@ -72,17 +72,25 @@ reload still completes; check the logs rather than trusting the exit code.
 
 ### What it does not test
 
-The app's Dockerfile clones its source from GitHub (`ARG
-ZIGBEE_TUNES_REF=main`), because the Supervisor sets the build context to
-`addon/zigbee-tunes/` and cannot reach the repository root from there. The
-image is therefore built from `main`, **not from your working tree** — changes
-to `src/` and `ui/` will not be in it. Change that `ARG` default temporarily to
-build a branch.
+`config.yaml` declares `image:`, so the Supervisor **pulls the published
+image** (`ghcr.io/noodlex/zigbee-tunes:<version>`) instead of building
+anything — in the devcontainer as on a user's machine. Changes to `src/`,
+`ui/`, the Dockerfile or `run.sh` are therefore not in what it runs, and a
+version bump whose image is not published yet fails to install.
 
-Files that live in the build context — `run.sh`, `options.template.yaml`,
-`config.yaml`, `repository.yaml` — *are* read from your working tree, so the
-packaging and startup glue is genuinely covered. Application logic is covered
-by `yarn test`. Between the two, nothing is left untested.
+To test an unpublished change, delete the `image:` line locally (do not
+commit that). The Supervisor then builds `addon/zigbee-tunes/Dockerfile`
+itself, as it did before 1.4.6. That Dockerfile clones its source from GitHub
+(`ARG ZIGBEE_TUNES_REF=main`), because the Supervisor sets the build context
+to `addon/zigbee-tunes/` and cannot reach the repository root from there: the
+image is built from `main`, **not from your working tree**. Change that `ARG`
+default temporarily to build a pushed branch.
+
+Files that live in the build context — `run.sh`, `options.template.yaml` —
+are then read from your working tree, and `config.yaml` and
+`repository.yaml` always are, so the packaging and startup glue is genuinely
+covered. Application logic is covered by `yarn test`, and both architectures
+of the image are built by CI on every pull request.
 
 ### Warnings about your own untracked files
 
@@ -152,6 +160,50 @@ Both must be green — CI runs them on every PR:
 yarn typecheck          # strict TypeScript, no errors
 yarn test               # the full vitest suite
 ```
+
+## Releasing
+
+The Supervisor reads `addon/zigbee-tunes/config.yaml` from `main` and pulls
+`<image>:<version>` from ghcr.io. **The image of a version has to be public
+before `config.yaml` at that version reaches `main`**, or every update offered
+to users fails (DECISIONS.md D-007). So the order is: tag the release PR, let
+it publish, *then* merge.
+
+1. **Bump the version** in a PR: `package.json`, `ui/package.json`,
+   `addon/zigbee-tunes/config.yaml`, the `io.hass.version` label in
+   `addon/zigbee-tunes/Dockerfile`, and a new top entry in
+   `addon/zigbee-tunes/CHANGELOG.md`. `tests/packaging/version-alignment.test.ts`
+   fails if one is missed.
+2. **Wait for CI.** Everything is green except **Builder / Published image is
+   pullable**, which fails because `ghcr.io/noodlex/zigbee-tunes:<version>`
+   does not exist yet. That is expected: it is the merge gate.
+3. **Tag the head of the PR** and push the tag:
+
+   ```bash
+   git fetch origin
+   git tag -a vX.Y.Z origin/<branch> -m "X.Y.Z"
+   git push origin vX.Y.Z
+   ```
+
+   The Builder workflow runs on the tag: it checks the tag matches
+   `config.yaml`, builds amd64 and aarch64 from that tag, pushes and signs
+   them, assembles the multi-arch manifest (`X.Y.Z` and `latest`), and checks
+   an anonymous client can pull it.
+4. **First release only:** ghcr.io creates the packages private. Open
+   *github.com/Noodlex → Packages → zigbee-tunes → Package settings → Change
+   visibility → Public* (same for `amd64-zigbee-tunes` and
+   `aarch64-zigbee-tunes`), then re-run the failed check on the tag. Later
+   releases inherit the visibility.
+5. **Re-run "Published image is pullable" on the PR.** Once green, merge it
+   with a **merge commit** (not squash or rebase), so the tagged commit is the
+   one on `main`.
+6. **Create the GitHub release** from the existing tag, with the changelog
+   entry as notes: `gh release create vX.Y.Z --verify-tag --title "X.Y.Z — …"
+   --notes-file <notes>`.
+
+A version is published once: pushing the same tag again rebuilds without
+overwriting (`skip-existing`). To fix a bad release, bump to the next patch
+version.
 
 ## Code conventions
 

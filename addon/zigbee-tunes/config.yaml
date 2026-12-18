@@ -8,7 +8,15 @@ description: >-
   Z2M Discovery Manager — normalize Zigbee2MQTT discovery payloads before they
   reach Home Assistant. Tweak color-temp / brightness ranges, rename devices,
   auto-assign areas, all from a web UI.
-version: "1.4.5"
+version: "1.4.6"
+# Pre-built multi-arch image, published by .github/workflows/builder.yaml on
+# the tag v<version>. The Supervisor pulls `<image>:<version>` and picks the
+# platform from the manifest list, so there is no {arch} in the name.
+# Without this key the Supervisor builds the Dockerfile on the user's machine,
+# which a Raspberry Pi can not always survive (DECISIONS.md D-007).
+# The image for a version MUST be public on ghcr.io before this file, at that
+# version, reaches main — see CONTRIBUTING.md "Releasing".
+image: "ghcr.io/noodlex/zigbee-tunes"
 url: https://github.com/Noodlex/zigbee-tunes
 arch:
   - amd64

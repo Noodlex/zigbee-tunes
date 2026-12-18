@@ -157,3 +157,72 @@ Plus a **Custom** option where the user enters arbitrary values.
   `@vendor:<name>`, `@model:<name>`, `@friendlyname:<name>`, `*`.
 - A numeric `priority` lets multiple rules coexist: the most specific
   one wins.
+
+---
+
+## D-007 — The app image is pre-built in CI and published to ghcr.io
+
+**Date:** 2026-12-18
+**Status:** Locked in (from 1.4.6)
+**Decision:** `config.yaml` declares `image: "ghcr.io/noodlex/zigbee-tunes"`,
+a multi-arch manifest (amd64 + aarch64). `.github/workflows/builder.yaml`
+builds it with the official `home-assistant/builder` actions — one native
+runner per architecture, Cosign-signed — and publishes it when a `vX.Y.Z` tag
+is pushed. Pull requests and `main` build both architectures without pushing.
+The Supervisor pulls the image; it no longer builds anything on the user's
+machine.
+
+**Why:**
+- Until 1.4.5 the app had no `image:` key, so every install and every update
+  ran the full Dockerfile on the user's machine: two complete `yarn install`,
+  `tsc`, `vue-tsc -b && vite build`, the first two stages run in parallel by
+  BuildKit. On 2026-12-18, the 1.4.4 → 1.4.5 update on a Raspberry Pi with
+  ~3.8 GB of RAM took `dockerd` to 1.46 GB, swap to 100%, froze Home Assistant
+  for ~15 minutes and ended with a power cycle. An update that can take the
+  host down is not acceptable whatever it ships.
+- The Home Assistant developer docs
+  (developers.home-assistant.io/docs/apps/publishing) recommend pre-built
+  images and keep local builds for testing.
+- The multi-arch manifest form (no `{arch}` in the name) is what
+  `home-assistant/apps-example` uses: one package to make public, one name
+  in `config.yaml`.
+- A local build was also only as reproducible as the user's network: it
+  cloned `main` from GitHub at install time. The published image is built once
+  from the tag, and everyone runs the same bytes.
+
+**Consequences:**
+- **Ordering is now a release rule.** The Supervisor reads `config.yaml` from
+  `main`; if it announces a version whose image does not exist yet, the update
+  fails (the running app is left untouched, but the user sees an error). The
+  image of a version must therefore be public **before** `config.yaml` at
+  that version reaches `main`: tag the head of the release PR, wait for the
+  publish, then merge. The `Published image is pullable` check enforces it —
+  it inspects `<image>:<version>` anonymously, as the Supervisor would, and
+  fails on a PR until the tag has been published. Procedure in
+  `CONTRIBUTING.md` → "Releasing".
+- **The ghcr.io package must be public.** ghcr creates packages private, and
+  only the package settings page can change that. The same check fails if it
+  is left private.
+- **`/data` survives the switch.** The Supervisor keys an app's data folder on
+  its slug (`path_apps_data/<slug>`), not on its image; an update swaps the
+  image and leaves the folder alone, which is only removed on uninstall.
+  Moving from a local build to a pulled image is an ordinary update: the
+  SQLite rules are kept, and the old local image and its build cache are
+  cleaned up.
+- **The devcontainer now pulls too.** To test an unpublished change in a
+  real Supervisor, remove `image:` locally so it builds the Dockerfile again
+  (see `CONTRIBUTING.md`).
+- The add-on Dockerfile keeps cloning its sources at `ZIGBEE_TUNES_REF`
+  rather than moving to a repo-root context, so the Supervisor can still build
+  it for that local test. CI passes the tag.
+- The standalone `Dockerfile` (docker compose) is still built by whoever runs
+  it. It no longer runs `vue-tsc` — CI type-checks the same commit — which
+  removes the heaviest step of its peak.
+
+**Alternatives ruled out:**
+- Publish on every push to `main` once the version changes: leaves a window
+  where `config.yaml` is live and the image is not.
+- The legacy all-in-one `home-assistant/builder` action: deprecated since
+  2026.02 and due for removal.
+- Per-arch names (`{arch}-zigbee-tunes`) in `config.yaml`: works, but means
+  two public packages to keep in step instead of one manifest.
